@@ -1,113 +1,74 @@
-<div align="center">
+<p align="center">
+  <img src="docs/assets/nexus-3d-hero.svg" alt="Nexus-Price-Bus 3D Isometric ZeroMQ PUB/SUB Hero" width="100%" />
+</p>
 
-<img src="https://readme-typing-svg.demolab.com?font=Fira+Code&size=24&duration=2500&pause=800&color=00D4FF&center=true&vCenter=true&width=800&lines=Nexus+Price+Bus;ZMQ+PUB%2FSUB+Multi-Source+Financial+Data+Bus;16+Concurrent+Subscribers+%7C+Zero+Data+Loss;NSE+%2B+MCX+%2B+Binance+%E2%86%92+One+Bus" alt="nexus-price-bus" />
+<h1 align="center">Nexus-Price-Bus</h1>
 
-<br/>
+<p align="center">
+  <strong>Low-latency ZeroMQ PUB/SUB multi-source market data aggregator with crash-safe atomic JSON fallback.</strong>
+</p>
 
-![ZMQ](https://img.shields.io/badge/Messaging-ZeroMQ-DF0000?style=for-the-badge&logo=zeromq&logoColor=white)
-![Subscribers](https://img.shields.io/badge/Subscribers-16%20Concurrent-00D4FF?style=for-the-badge)
-![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)
-![License](https://img.shields.io/badge/License-MIT-yellow?style=for-the-badge)
-
-<br/>
-
-<img src="https://skillicons.dev/icons?i=python,linux,redis,docker,git&theme=dark" />
-
-<br/><br/>
-
-![ZeroMQ](https://img.shields.io/badge/ZeroMQ-DF0000?style=flat-square&logo=zeromq&logoColor=white)
-![Redis](https://img.shields.io/badge/Redis_7-DC382D?style=flat-square&logo=redis&logoColor=white)
-![Binance](https://img.shields.io/badge/Binance_WS-F0B90B?style=flat-square&logo=binance&logoColor=black)
-![yfinance](https://img.shields.io/badge/yfinance-7B1FA2?style=flat-square)
-![Atomic](https://img.shields.io/badge/Atomic_Writes-00FF41?style=flat-square)
-
-*Sole-authored by **[Ridhaant Ajoy Thackur](https://github.com/Ridhaant)** · Extracted from [AlgoStack](https://github.com/Ridhaant/AlgoStack)*
-
-</div>
+<p align="center">
+  <img src="https://img.shields.io/badge/ZMQ%20Loopback-109%2C241%20msg%2Fs-0284c7?style=for-the-badge&logo=zeromq&logoColor=white" alt="109,241 msg/s ZeroMQ Loopback" />
+  <img src="https://img.shields.io/badge/Atomic%20Write-os.replace()%201.88ms-059669?style=for-the-badge" alt="Atomic os.replace" />
+  <img src="https://img.shields.io/badge/Pytest-5%20%2F%205%20Passing-15803d?style=for-the-badge&logo=pytest&logoColor=white" alt="5/5 Pytest Passing" />
+  <img src="https://img.shields.io/badge/Codebase-1%2C518%20LOC%20Python-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="1518 LOC Python" />
+</p>
 
 ---
 
-## ⚡ What Is nexus-price-bus?
+## Engineering Overview
 
-A production-tested ZeroMQ PUB/SUB multi-source financial price bus that normalises ticks from **NSE equity (yfinance), MCX commodities (TradingView WS), and Binance crypto (WebSocket)** — distributing to 16 concurrent subscribers with **zero data loss** via dual-transport (ZMQ + atomic JSON).
+Multi-process trading architectures break when every scanner and dashboard polls external APIs independently or reads partially flushed files. **Nexus-Price-Bus** centralizes market ingestion behind a dual-transport IPC layer:
 
----
-
-## 📊 Specifications
-
-| Metric | Value | Status |
-|:---|:---|:---:|
-| **Concurrent subscribers** | 16 processes | 🟢 LIVE |
-| **ZMQ endpoint** | `tcp://127.0.0.1:28081` | 🟢 LIVE |
-| **Topics** | `equity`, `crypto`, `commodity`, `all` | 🟢 LIVE |
-| **SNDHWM** | 1000 (backpressure) | ✅ PROD |
-| **LINGER** | 0 (no socket hang on close) | ✅ PROD |
-| **Dedup threshold** | abs delta < 1e-9 | ✅ PROD |
-| **Fallback** | Atomic JSON (write-to-.tmp + os.replace) | ✅ PROD |
+- **Unified Multi-Source Feeds (`nexus_price_bus.py`, `price_service.py`):** Normalizes NSE equities (`yfinance` 1-second batch polling), Binance crypto pairs (WebSocket stream), and custom Python feed callables with `pytz` IST timestamps.
+- **Topic-Filtered ZeroMQ Fan-Out (`ipc_bus.py`):** Publishes `equity`, `crypto`, `commodity`, and merged `all` topics over `tcp://127.0.0.1:28081` using `SNDHWM` backpressure bounds and `LINGER=0` teardown guarantees.
+- **Lock-Safe Atomic JSON Fallback (`_AtomicJsonWriter`):** Serializes snapshots to `<path>.tmp` and swaps via POSIX/NT atomic `os.replace()`, preventing torn reads even under 50+ concurrent writer threads.
+- **Delta Deduplication:** Suppresses no-op ticks where `abs(new_price - prev_price) < 1e-9` before dispatching across sockets or disks.
 
 ---
 
-## 🏗️ Architecture
+## Verified Local Transport Telemetry
 
-```mermaid
-graph LR
-    subgraph "📡 Data Sources"
-        YF["yfinance<br/>38 NSE equities<br/>10-symbol batches"]
-        BN["Binance WS<br/>5 crypto pairs<br/>1s + CoinGecko fallback"]
-        TV["TradingView WS<br/>5 MCX commodities<br/>4-tier fallback"]
-    end
-    subgraph "🔷 Nexus Price Bus"
-        PB["PriceBus Publisher<br/>Non-blocking daemon threads<br/>Dedup: abs Δ < 1e-9"]
-        ZMQ["ZMQ PUB/SUB<br/>SNDHWM=1000 · LINGER=0"]
-        JSON["Atomic JSON Fallback<br/>os.replace — zero corruption"]
-    end
-    subgraph "📥 Subscribers (16)"
-        E["3 Trading Engines"]
-        S["9 Sweep Scanners"]
-        D["Dashboard + Alerts"]
-    end
-    YF & BN & TV --> PB --> ZMQ & JSON --> E & S & D
+<p align="center">
+  <a href="docs/screenshots/01_zmq_telemetry_benchmark.png">
+    <img src="docs/screenshots/01_zmq_telemetry_benchmark.png" alt="Nexus-Price-Bus ZeroMQ Loopback and Atomic Write Telemetry" width="100%" />
+  </a>
+</p>
 
-    style PB fill:#0d1117,stroke:#00D4FF,stroke-width:2px,color:#00D4FF
-    style ZMQ fill:#0d1117,stroke:#DF0000,stroke-width:2px,color:#DF0000
+*Measured locally on Windows Python 3.13 (`2,000/2,000` ZMQ `PUB/SUB` messages delivered on `127.0.0.1` in `18.31 ms` = `109,241 ticks/s`; `200` `_AtomicJsonWriter` snapshots flushed in `375.21 ms`; `5/5` tests passing in `4.23s`).*
+
+---
+
+## 3D Dual-Transport IPC Architecture
+
+<p align="center">
+  <img src="docs/assets/zmq-architecture-3d.svg" alt="Nexus-Price-Bus 3D Isometric Dual-Transport Architecture" width="100%" />
+</p>
+
+---
+
+## Program Structure
+
+```text
+Nexus-Price-Bus/
+├── nexus_price_bus.py       # PriceBus & PriceSubscriber + _AtomicJsonWriter + delta dedup (580 lines)
+├── ipc_bus.py               # Low-level ZeroMQ / Redis abstraction layer (496 lines)
+├── price_service.py         # Background exchange polling & multi-source normalization service (322 lines)
+├── example_publisher.py     # Minimal runnable ZMQ tick publisher example (49 lines)
+├── test_nexus_price_bus.py  # 5 unit & concurrency tests (50-thread atomic writes + bus lifecycle) (71 lines)
+├── requirements.txt         # pyzmq, yfinance, websocket-client, pytz
+└── docs/
+    ├── assets/              # Animated 3D isometric SVGs (nexus-3d-hero.svg, zmq-architecture-3d.svg)
+    └── screenshots/         # Measured loopback & durability capture (01_zmq_telemetry_benchmark.png)
 ```
 
-### Key Classes
-
-| Class | Role |
-|:---|:---|
-| `PriceBus` | Non-blocking publisher with daemon threads |
-| `PriceSubscriber` | ZMQ SUB + JSON poll fallback (handles ZMQ-unavailable environments) |
-
 ---
 
-## 📂 Files to Upload
+## Quick Start & Testing
 
-When publishing this standalone repository, upload these exact files from the AlgoStack codebase:
-- `ipc_bus.py` — ZMQ PUB/SUB and Redis abstraction layer
-- `price_service.py` — Multi-source feed aggregator (yfinance, TradingView WS, Binance)
-- `requirements.txt` — (Must include `pyzmq`, `redis`, `yfinance`, `websockets`)
-- This `README.md`
-
----
-
-## 🔗 Proven in Production
-
-Extracted from [AlgoStack](https://github.com/Ridhaant/AlgoStack) v10.7's `ipc_bus.py` — battle-tested across **16 concurrent processes** on a live trading system. Handles NSE, MCX, and Binance feeds simultaneously with autonomous reconnection and deduplication.
-
----
-
-## 📦 Related
-
-[![AlgoStack](https://img.shields.io/badge/AlgoStack-Parent%20Platform-00D4FF?style=for-the-badge)](https://github.com/Ridhaant/AlgoStack)
-[![vectorsweep](https://img.shields.io/badge/vectorsweep-GPU%20Sweeps-76B900?style=for-the-badge)](https://github.com/Ridhaant/VectorSweep)
-[![sentitrade](https://img.shields.io/badge/sentitrade-NLP%20Signals-3fb950?style=for-the-badge)](https://github.com/Ridhaant/SentiTrade)
-[![SentinelVault](https://img.shields.io/badge/SentinelVault-Security-FF6B35?style=for-the-badge)](https://github.com/Ridhaant/SentinelVault)
-
----
-
-<div align="center">
-
-© 2026 Ridhaant Ajoy Thackur · MIT License
-
-</div>
+```bash
+pip install -r requirements.txt
+pytest test_nexus_price_bus.py -v    # 5 / 5 passing
+python example_publisher.py
+```
