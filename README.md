@@ -46,6 +46,21 @@ Multi-process trading architectures break when every scanner and dashboard polls
   <img src="docs/assets/zmq-architecture-3d.svg" alt="Nexus-Price-Bus 3D Isometric Dual-Transport Architecture" width="100%" />
 </p>
 
+## 3D ZMQ Backpressure &amp; Crash-Safe Recovery Flow
+
+<p align="center">
+  <img src="docs/assets/zmq-framing-recovery-3d.svg" alt="Nexus-Price-Bus 3D ZMQ HWM Framing and os.replace Atomic Persistence" width="100%" />
+</p>
+
+### Skills Applied &amp; Engineering Learnings
+
+| Skill Area | Implemented Techniques &amp; Modules | Key Engineering Takeaway |
+| :--- | :--- | :--- |
+| **Low-Latency IPC** | ZeroMQ `PUB/SUB` (`pyzmq`), Topic framing (`equity`, `crypto`, `all`), `SNDHWM`, `LINGER=0`, `SNDTIMEO` (`ipc_bus.py`, `nexus_price_bus.py`) | Setting explicit send high-water marks and zero linger prevents a slow UI consumer from blocking upstream publishers or hanging process shutdown (`109,241 msg/s` verified on loopback). |
+| **Crash-Safe Storage** | `threading.Lock` + temp-file write + `os.replace()` atomic rename (`_AtomicJsonWriter`) | Direct `open(..., "w")` overwrites expose readers to partial/corrupt JSON under concurrency; temp-write followed by OS-level atomic rename guarantees valid snapshots even under 50 concurrent writer threads. |
+| **Real-Time Data Ingestion** | `yfinance` 1s batch equity polling, Binance WebSockets, custom feed adapters, `1e-9` delta suppression | Centralizing external market polling into a single daemon eliminates duplicate API rate-limit pressure across downstream scanners and suppresses redundant unchanged ticks. |
+| **Verification Discipline** | Standalone `pytest` concurrency &amp; round-trip suite (`test_nexus_price_bus.py`, `5/5` passing) | Stress-testing 50 concurrent threads writing/reading `_AtomicJsonWriter` validates thread safety and POSIX/NT rename semantics empirically. |
+
 ---
 
 ## Program Structure
@@ -59,7 +74,7 @@ Nexus-Price-Bus/
 ├── test_nexus_price_bus.py  # 5 unit & concurrency tests (50-thread atomic writes + bus lifecycle) (71 lines)
 ├── requirements.txt         # pyzmq, yfinance, websocket-client, pytz
 └── docs/
-    ├── assets/              # Animated 3D isometric SVGs (nexus-3d-hero.svg, zmq-architecture-3d.svg)
+    ├── assets/              # Animated 3D isometric SVGs (nexus-3d-hero.svg, zmq-architecture-3d.svg, zmq-framing-recovery-3d.svg)
     └── screenshots/         # Measured loopback & durability capture (01_zmq_telemetry_benchmark.png)
 ```
 

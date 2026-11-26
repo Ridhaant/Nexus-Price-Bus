@@ -10,7 +10,10 @@ import threading
 import time
 
 import pytest
-from src.nexus_price_bus import _AtomicJsonWriter, PriceBus
+try:
+    from src.nexus_price_bus import _AtomicJsonWriter, PriceBus
+except ImportError:
+    from nexus_price_bus import _AtomicJsonWriter, PriceBus
 
 
 class TestAtomicJsonWriter:
